@@ -1,9 +1,9 @@
 'use strict';
 (function(){
-const VERSION='1.8.0';
+const VERSION='1.9.0';
 const CAP=window.capacitorExports||null;
 const NATIVE=!!(window.Capacitor&&typeof window.Capacitor.isNativePlatform==='function'&&window.Capacitor.isNativePlatform());
-const P=NATIVE&&CAP?{geo:CAP.registerPlugin('BackgroundGeolocation'),tts:CAP.registerPlugin('TextToSpeech'),fs:CAP.registerPlugin('Filesystem'),share:CAP.registerPlugin('Share'),awake:CAP.registerPlugin('KeepAwake'),notif:CAP.registerPlugin('LocalNotifications'),app:CAP.registerPlugin('App')}:{};
+const P=NATIVE&&CAP?{geo:CAP.registerPlugin('BackgroundGeolocation'),tts:CAP.registerPlugin('TextToSpeech'),fs:CAP.registerPlugin('Filesystem'),share:CAP.registerPlugin('Share'),awake:CAP.registerPlugin('KeepAwake'),notif:CAP.registerPlugin('LocalNotifications'),app:CAP.registerPlugin('App'),keep:CAP.registerPlugin('KeepAlive')}:{};
 const ANDROID=/Android/i.test(navigator.userAgent);
 const IOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const STANDALONE=(window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone===true;
@@ -50,6 +50,14 @@ function slug(s){return(String(s||'parcours').normalize('NFD').replace(/[̀-ͯ]/
 /* ---------------- Interface : toast, modale ---------------- */
 let toastT;
 function toast(msg,warn){const t=$('#toast');t.textContent=msg;t.className='show'+(warn?' warn':'');clearTimeout(toastT);toastT=setTimeout(()=>t.className='',warn?5000:3200)}
+/* fenêtre ouverte : le reste de l'écran est inerte (clavier et lecteur d'écran) ; à la fermeture, le focus revient où il était */
+const Focus={stack:[],
+  open(el){if(this.stack.some(s=>s.el===el))return;const prev=document.activeElement,off=[...document.body.children].filter(x=>x!==el&&!x.inert&&!['toast','live','modal'].includes(x.id)&&!/^(SCRIPT|STYLE)$/.test(x.tagName));
+    off.forEach(x=>{x.inert=true});this.stack.push({el,prev,off})},
+  close(el){const i=this.stack.findIndex(s=>s.el===el);if(i<0)return;const s=this.stack.splice(i,1)[0];
+    s.off.forEach(x=>{if(!this.stack.some(o=>o.off.includes(x)))x.inert=false});if(s.prev&&s.prev!==document.body&&s.prev.isConnected&&s.prev.offsetParent)try{s.prev.focus({preventScroll:true})}catch(e){}}
+};
+document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;const m=$('#modal');if(m.classList.contains('show')){if(m._esc)m._esc.click();return}if(Sheet.open)Sheet.hide();else if(RunOpts.open)RunOpts.hide()});
 function modal({title,body='',buttons=[{label:'OK',value:true,primary:true}],input=null}){
   return new Promise(res=>{
     const m=$('#modal');$('#modalTitle').textContent=title;$('#modalBody').innerHTML=body;
@@ -57,8 +65,8 @@ function modal({title,body='',buttons=[{label:'OK',value:true,primary:true}],inp
     if(input){inp.hidden=false;inp.value=input.value||'';inp.placeholder=input.placeholder||''}else inp.hidden=true;
     const bx=$('#modalBtns');bx.innerHTML='';
     buttons.forEach(b=>{const el=document.createElement('button');el.type='button';el.textContent=b.label;if(b.primary)el.className='primary';if(b.danger)el.className='danger';
-      el.onclick=()=>{m.classList.remove('show');res(input?{value:b.value,text:inp.value.trim()}:b.value)};bx.appendChild(el)});
-    m.classList.add('show');
+      el.onclick=()=>{m.classList.remove('show');m._esc=null;Focus.close(m);res(input?{value:b.value,text:inp.value.trim()}:b.value)};bx.appendChild(el);if(b.value===false||b.value==='c'||buttons.length===1)m._esc=el});
+    Focus.open(m);m.classList.add('show');
     setTimeout(()=>{if(input)inp.focus();else $('#modalTitle').focus()},60);
   });
 }
@@ -89,9 +97,9 @@ const Voice={v:null,log:[],
   pick(){try{const vs=speechSynthesis.getVoices().filter(v=>/^fr/i.test(v.lang));this.v=vs.find(v=>/fr[-_]FR/i.test(v.lang)&&v.localService)||vs.find(v=>/fr[-_]FR/i.test(v.lang))||vs[0]||null}catch(e){}},
   init(){if('speechSynthesis' in window){this.pick();try{speechSynthesis.addEventListener('voiceschanged',()=>this.pick())}catch(e){}}},
   unlock(){if(NATIVE)return;try{if('speechSynthesis' in window){const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u)}}catch(e){}},
-  _n:0,_speaking:false,
+  _n:0,_speaking:false,seq:0,
   say(text){
-    this.log.push(text);if(this.log.length>200)this.log.shift();window.__spoken=this.log;
+    this.seq++;this.log.push(text);if(this.log.length>200)this.log.shift();window.__spoken=this.log;
     if(settings.voiceMode==='sr'){const l=$('#live');l.textContent='';setTimeout(()=>l.textContent=text,40)}
     if(settings.voiceMode!=='app')return;
     if(NATIVE){const id=++this._n;this._speaking=true;
@@ -139,11 +147,12 @@ const GPS={id:null,last:null,lastErrT:0,subs:new Set(),simPos:null,simTimer:null
     }catch(e){toast('GPS indisponible : '+((e&&e.message)||e),true)}
     finally{this.starting=false}
   },
-  stop(){
+  stop(force){
+    if(!force&&Retour.on)return; /* le suivi du retour a encore besoin du GPS */
     this.active=false;
     if(this.nid!==null){P.geo.removeWatcher({id:this.nid}).catch(()=>{});this.nid=null}
     if(this.id!==null){try{navigator.geolocation.clearWatch(this.id)}catch(e){}this.id=null}clearInterval(this.simTimer);this.simTimer=null},
-  restart(){this.stop();this.start()},
+  restart(){this.stop(true);this.start()},
   _startSim(){if(this.simTimer)return;if(!this.simPos)this.simPos=this.last?{lat:this.last.lat,lon:this.last.lon}:{lat:43.9493,lon:4.8055};this.simTimer=setInterval(()=>this._emitSim(),1000);this._emitSim()},
   _emitSim(){const moving=Date.now()-this.simMoveT<4000;this._emit({lat:this.simPos.lat,lon:this.simPos.lon,acc:3,heading:moving?this.simHead:null,speed:moving?1.2:0,t:Date.now(),sim:true})},
   simSet(lat,lon){if(this.simPos)this.simHead=bearing(this.simPos,{lat,lon});this.simMoveT=Date.now();this.simPos={lat,lon};if(this.simTimer)this._emitSim()},
@@ -236,6 +245,8 @@ const LAYERS={
   photo:{url:IGN('ORTHOIMAGERY.ORTHOPHOTOS')+'&FORMAT=image/jpeg',o:{maxNativeZoom:19,maxZoom:20,attribution:'© IGN Géoplateforme'}}
 };
 const allMaps=[];
+/* repères non cliquables : pas d'arrêt inutile du clavier ou du lecteur d'écran */
+L.Marker.addInitHook(function(){if(!this.options.interactive)this.options.keyboard=false});
 function makeMap(el,kind){const m=L.map(el,{zoomControl:true,attributionControl:true,maxZoom:20});m._kind=kind||'map';m.createPane('paths').style.zIndex=350;
   m.attributionControl.setPrefix(false);m.setView([43.9493,4.8055],15);setMapStyle(m);allMaps.push(m);return m}
 const mapStyleOf=m=>(m._kind==='create'||m._kind==='org')?'map':settings.mapStyle;
@@ -755,7 +766,7 @@ function onSetting(k){
   const live=current==='run'&&!Run.ended;
   if(k==='uiMode'){if(settings.uiMode!=='ask')settings.lastUi=settings.uiMode;saveSettings();applyUi()}
   if(k==='layer'||k==='contrast'||k==='mapStyle'){Run.pathsDrawn=false;allMaps.forEach(setMapStyle);if(Lib.map&&Lib.cur)Lib.draw(false);if(live){Run.ensurePaths();Run.redrawMap()}}
-  if(k==='sim'){applySimUI();GPS.stop();toast(settings.sim?'Mode simulation activé':'Mode simulation désactivé : retour au vrai GPS');if(live||current==='create')GPS.start();if(live)simPad($('#runSimPad'),Run.simExtra())}
+  if(k==='sim'){applySimUI();GPS.stop(true);toast(settings.sim?'Mode simulation activé':'Mode simulation désactivé : retour au vrai GPS');if(live||current==='create')GPS.start();if(live)simPad($('#runSimPad'),Run.simExtra())}
   if(!live)return;
   if(k==='profile')Run.applyProfile();
   if(k==='showRoute'){Run.route=null;Run.lastRouteT=0;Run.ensurePaths();Run.updateMap();if(!settings.showRoute)$('#runRoute').textContent=''}
@@ -777,6 +788,7 @@ $('#startRun').onclick=async()=>{
 /* ---------------- Épreuve ---------------- */
 const Run={map:null,lay:null,
   open(course,participant,ctx={}){
+    Retour.end('new');
     const rs=ctx.resume||null,link=ctx.race||null,rinfo=link&&link.race?{code:link.code,opts:link.race.opts||{}}:rs&&rs.race?rs.race:null;
     if(this.link&&this.link!==link){try{this.link.close()}catch(e){}}
     Object.assign(this,{c:course,pts:course.points,idx:rs?rs.idx:0,participant,splits:rs?rs.splits:[],track:rs?rs.track||[]:[],t0:rs?rs.t0:null,pausedAt:null,pausedTotal:rs?rs.pausedTotal||0:0,lastAnn:0,lastAnnDist:null,inZone:false,insideSince:null,
@@ -786,7 +798,7 @@ const Run={map:null,lay:null,
     {const lt=rs&&this.t0&&this.track[this.track.length-1];if(lt)this.dlast={lat:lt[0],lon:lt[1],t:lt[2]}}
     $('#runRoute').textContent='';
     if(this.lay)this.lay.clearLayers();
-    if(this.link)this.link.onRace=r=>this.onRace(r);
+    if(this.link){this.link.onRace=r=>this.onRace(r);this.link.onClock=()=>this.onClock();if(rs&&rs.off)this.link.off=rs.off}
     if(this.link)PMsg.start({link:this.link,pid:this.pid,name:participant||'Coureur',saved:rs&&rs.msg,onChange:()=>{this.save();this.publish(true)}});else PMsg.stop();
     const lr=link&&link.race;
     if(this.race&&this.race.opts.startType==='mass'&&!this.t0){if(lr&&lr.status==='started')this.t0=lr.startAt||Date.now();else this.waiting=true}
@@ -822,18 +834,26 @@ const Run={map:null,lay:null,
     if((r.status==='closed'||r.status==='deleted')&&!this.ended){toast('L\'organisateur a clos la course.',true);this.finish(false,'closed')}
   },
   status(){return this.ended?this.rstatus:this.t0?'running':'waiting'},
+  /* horloge du téléphone recalée sur celle de l'organisateur : le départ groupé et les temps sont corrigés */
+  onClock(){
+    const r=this.link&&this.link.race;if(this.ended||!this.race||this.race.opts.startType!=='mass'||!this.t0||!r||!r.startAt||Math.abs(r.startAt-this.t0)<300)return;
+    const dt=this.t0-r.startAt;this.t0=r.startAt;let prev=0;this.splits.forEach(s=>{if(s.type==='start')return;s.elapsed=Math.max(0,s.elapsed+dt);s.leg=Math.max(0,s.elapsed-prev);prev=s.elapsed});this.save();this.publish(true);this.render();
+  },
   publish(force){
-    if(!this.link)return;const now=Date.now();if(!force&&now-this.lastPub<5000)return;this.lastPub=now;const f=GPS.last;
-    this.link.publishState({pid:this.pid,name:this.participant||'Coureur',status:this.status(),startAt:this.t0,finishAt:this.finishAt,
+    if(!this.link)return;const now=Date.now();if(!force&&now-this.lastPub<5000)return;this.lastPub=now;this.link.publishState(this.state());
+    if(force||now-this.lastTrk>60000){this.lastTrk=now;const e=encTrack(this.track.slice(-3000));if(e)this.link.publishTrack(this.pid,this.participant||'Coureur',e)}
+  },
+  state(){
+    const f=GPS.last;
+    return{pid:this.pid,name:this.participant||'Coureur',status:this.status(),startAt:this.t0,finishAt:this.finishAt,
       visited:this.splits.filter(s=>s.id&&s.mode!=='skip').map(s=>({id:s.id,el:s.elapsed,leg:s.leg,m:s.mode==='manual'?'manual':'auto',d:s.d})),score:0,pen:0,net:0,
       dist:this.t0?Math.round(this.dist):0,spd:this.status()==='running'&&!this.pausedAt?this.sm.value():undefined,sos:PMsg.on&&PMsg.sosActive()||undefined,endBy:this.endBy||undefined,
-      pos:f?{lat:+f.lat.toFixed(6),lon:+f.lon.toFixed(6),acc:f.sim?3:Math.round(f.acc),t:f.t,sim:f.sim?1:undefined}:null,bat:Battery.level,app:NATIVE?'android':'web',og:settings.profile,upd:now});
-    if(force||now-this.lastTrk>60000){this.lastTrk=now;const e=encTrack(this.track.slice(-3000));if(e)this.link.publishTrack(this.pid,this.participant||'Coureur',e)}
+      pos:f?{lat:+f.lat.toFixed(6),lon:+f.lon.toFixed(6),acc:f.sim?3:Math.round(f.acc),t:f.t,sim:f.sim?1:undefined}:null,bat:Battery.level,app:NATIVE?'android':'web',og:settings.profile,upd:Date.now()};
   },
   saveSoon(){if(Date.now()-this.lastSave>20000)this.save()},
   save(){if(this.ended)return;this.lastSave=Date.now();
     store.set(K.active,{id:this.id,course:this.c,participant:this.participant,date:this.date,idx:this.idx,splits:this.splits,t0:this.t0,
-      pausedTotal:this.pausedTotal+(this.pausedAt?Date.now()-this.pausedAt:0),track:this.track.slice(-1500),pid:this.pid,race:this.race,dist:this.dist,msg:PMsg.on?PMsg.snapshot():undefined})},
+      pausedTotal:this.pausedTotal+(this.pausedAt?Date.now()-this.pausedAt:0),track:this.track.slice(-1500),pid:this.pid,race:this.race,dist:this.dist,off:this.link?this.link.off:undefined,msg:PMsg.on?PMsg.snapshot():undefined})},
   async checkActive(){
     const a=store.get(K.active,null);if(!a||!a.course)return true;
     const v=await modal({title:'Une épreuve est déjà en cours',body:`<p>${esc(a.course.name)}</p>`,buttons:[{label:'Reprendre cette épreuve',value:'r',primary:true},{label:'L\'abandonner',value:'n',danger:true},{label:'Annuler',value:'c'}]});
@@ -899,17 +919,19 @@ const Run={map:null,lay:null,
     this.lastAnnDist=d;return s;
   },
   announce(text){Voice.say(text);this.lastAnn=Date.now();$('#runMsg').textContent=text},
-  repeat(){Snd.unlock();if(this.ended)return;if(this.pausedAt){this.announce('Épreuve en pause. Touchez Reprendre.');return}this.announce(this.guidance())},
+  repeat(){Snd.unlock();if(this.ended)return;if(this.pausedAt){this.announce('Épreuve en pause. Touchez Reprendre.');return}
+    const m=MsgVoice.recent();MsgVoice.clear();this.announce(this.guidance()+(m?` Dernier message reçu. ${m}`:''))},
+  /* un message est en cours de lecture : le guidage automatique attend la fin */
   tick(){
     $('#runChrono').textContent=fmtTime(this.elapsed());
     if(this.ended||this.pausedAt)return;
     const now=Date.now();this.publish();
-    if(this.waiting){if(now-this.lastAnn>=settings.interval*1000)this.announce('En attente du départ donné par l\'organisateur. '+this.guidance());return}
+    if(this.waiting){if(now-this.lastAnn>=settings.interval*1000&&!MsgVoice.active())this.announce('En attente du départ donné par l\'organisateur. '+this.guidance());return}
     if(this.insideSince&&now-this.insideSince>=1500){const f=GPS.last,t=this.target();if(f&&t&&dist(f,t)<=this.rad()){this.validate('auto');return}this.insideSince=null}
     const age=now-this.lastFixT,err=GPS.lastErrT>this.lastFixT;
     if(((err&&age>10000)||age>60000)&&!this.lostSaid){this.lostSaid=true;Snd.warn();this.announce(err?'Signal GPS perdu. Avancez à découvert ou attendez.':'Position GPS non actualisée depuis une minute.');return}
     const iv=(this.inZone?Math.min(settings.interval,settings.zoneInterval):settings.interval)*1000;
-    if(now-this.lastAnn>=iv)this.announce(this.guidance());
+    if(now-this.lastAnn>=iv&&!MsgVoice.active())this.announce(this.guidance());
   },
   beepLoop(){clearInterval(this.beepI);this.nextBeep=0;this.beepI=setInterval(()=>this.beepCheck(),100)},
   beepCheck(){
@@ -919,6 +941,24 @@ const Run={map:null,lay:null,
     this.nextBeep=now+170+k*1300;let freq=1500-k*900,pan=0;const hd=currentHeading();
     if(hd){const rel=((this.b-hd.h)+360)%360;if(settings.stereo)pan=Math.sin(rel*RAD);if(rel>100&&rel<260)freq*=0.6}
     Snd.tone(freq,0.08,{pan,vol:0.55});
+  },
+  /* validation manuelle : seulement près de la balise (60 m, plus l'imprécision du GPS). Sans GPS, l'accompagnant décide. */
+  manualBlock(){
+    const t=this.target(),f=GPS.last;if(!t||!f||Date.now()-f.t>60000)return false;
+    const d=dist(f,t);if(d<=60+Math.max(0,f.acc-20))return false;
+    Snd.warn();vib([400]);toast(`Trop loin pour valider : ${t.name} est à ${fmtDist(d)} (60 m au plus).`,true);
+    this.announce(`Trop loin pour valider : ${t.name} est à ${spokenDist(d)}. Approchez-vous à moins de 60 mètres, ou utilisez le bouton Passer.`);return true;
+  },
+  manual(){if(this.ended)return;if(!this.waiting&&this.manualBlock())return;this.validate('manual')},
+  async askManual(){
+    if(this.ended)return;if(this.waiting){this.validate('manual');return}if(this.manualBlock())return;const t=this.target(),id=t.id,d=this.d;
+    const v=await modal({title:`Valider ${t.name} ?`,body:d!=null?`<p>Tu en es à ${fmtDist(d)}.</p>`:'',buttons:[{label:'✔ Valider',value:true,primary:true},{label:'Annuler',value:false}]});
+    if(v&&!this.ended&&this.target()&&this.target().id===id)this.manual();
+  },
+  async askSkip(){
+    if(this.ended)return;if(this.waiting){this.validate('skip');return}const t=this.target(),id=t.id;
+    const v=await modal({title:`Passer ${t.name} ?`,body:'<p>Elle sera comptée comme non trouvée.</p>',buttons:[{label:'⏭ Passer',value:true,danger:true},{label:'Annuler',value:false,primary:true}]});
+    if(v&&!this.ended&&this.target()&&this.target().id===id)this.validate('skip');
   },
   validate(mode){
     if(this.ended)return;
@@ -944,18 +984,23 @@ const Run={map:null,lay:null,
     if(this.pausedAt){this.pausedTotal+=Date.now()-this.pausedAt;this.pausedAt=null}
     const total=this.elapsed();
     this.rstatus=done?'finished':(why||'abandoned');this.finishAt=this.t0?this.t0+total+this.pausedTotal:null;this.endBy=done||why==='closed'?null:'runner';
-    store.del(K.active);this.publish(true);PMsg.stop();
-    const link=this.link;if(link)setTimeout(()=>{try{link.close()}catch(e){}if(this.link===link)this.link=null},4000);
+    this.publish(true);store.del(K.active);
+    const link=this.link,code=this.race&&this.race.code,name=this.participant||'Coureur',sname=this.c.name,ret=!!(this.endBy==='runner'&&link&&this.t0),st=link&&this.state();
     if(done){Snd.fanfare();vib([300,100,300,100,600]);this.announce(`Arrivée ! Parcours terminé en ${spokenTime(total)}. Bravo !`)}
-    else this.announce(why==='closed'?'Course close par l\'organisateur. Vos temps sont enregistrés.':'Épreuve arrêtée.');
+    else this.announce(why==='closed'?'Course close par l\'organisateur. Vos temps sont enregistrés.':'Épreuve arrêtée.'+(ret?' L\'organisateur suit votre retour, et vous pouvez toujours lui écrire. Une fois arrivé, touchez « Je suis rentré », en bas de l\'écran.':''));
     const r={id:this.id,courseId:this.c.id,courseName:this.c.name,participant:this.participant,date:this.date,total,finished:done,
       nPoints:this.pts.length,splits:this.splits,track:this.track.slice(-4000),radius:this.rad(),raceCode:this.race?this.race.code:undefined,dist:Math.round(this.dist)};
     results.push(r);saveResults();
-    if(this.unsub)this.unsub();this.unsub=null;GPS.stop();Wake.off();
+    if(this.unsub)this.unsub();this.unsub=null;this.link=null;
+    /* abandon en course organisée : position, messages et SOS continuent jusqu'au retour ; sinon, dernier état gardé jusqu'à confirmation du relais */
+    if(ret)Retour.start({link,code,pid:this.pid,name,sname,st,track:this.track});
+    else{
+      if(link){link.onRace=null;Outbox.hold(link,{code,pid:this.pid,name,sname,st,trk:encTrack(this.track.slice(-3000)),my:PMsg.my.slice(-30),off:link.off})}
+      PMsg.stop();GPS.stop();Wake.off()}
     setTimeout(()=>Results.show(r),done?2500:400);
   },
   async askQuit(){
-    const v=await modal({title:this.race?'Abandonner la course ?':'Arrêter l\'épreuve ?',body:'<p>Les temps déjà réalisés seront conservés.</p>',buttons:[{label:'Arrêter et voir les résultats',value:true,danger:true},{label:'Continuer l\'épreuve',value:false,primary:true}]});
+    const v=await modal({title:this.race?'Abandonner la course ?':'Arrêter l\'épreuve ?',body:'<p>Les temps déjà réalisés seront conservés.</p>'+(this.race&&this.t0?'<p class="hint">L\'organisateur continue de te suivre jusqu\'à ton retour.</p>':''),buttons:[{label:'Arrêter et voir les résultats',value:true,danger:true},{label:'Continuer l\'épreuve',value:false,primary:true}]});
     if(v&&!this.ended)this.finish(false);
   },
   togglePause(){
@@ -1041,30 +1086,41 @@ const Run={map:null,lay:null,
   },
   onRecenter(){this.follow=true;this.fit(true)}
 };
-function holdButton(el,ms,fn){
-  let t=null,start=0,raf=0;
+/* clic d'un lecteur d'écran ou du clavier (sans maintien possible) */
+function virtualClick(e){
+  if(e.mozInputSource===0&&e.isTrusted)return true;
+  if(/Android/i.test(navigator.userAgent)&&e.pointerType)return e.buttons===1;
+  return e.detail===0;
+}
+/* appui long ; un simple clic de lecteur d'écran ou du clavier est accepté aussi (alt : version avec confirmation) */
+function holdButton(el,ms,fn,alt,quiet){
+  let t=null,start=0,raf=0,fired=false;
   const reset=()=>{clearTimeout(t);t=null;cancelAnimationFrame(raf);el.style.setProperty('--p','0%')};
   const prog=()=>{el.style.setProperty('--p',Math.min(100,(Date.now()-start)/ms*100)+'%');if(t)raf=requestAnimationFrame(prog)};
-  el.addEventListener('pointerdown',e=>{if(e.button>0)return;start=Date.now();clearTimeout(t);t=setTimeout(()=>{reset();vib(60);fn()},ms);prog()});
+  el.addEventListener('pointerdown',e=>{if(e.button>0)return;fired=false;start=Date.now();clearTimeout(t);t=setTimeout(()=>{reset();fired=true;vib(60);fn()},ms);prog()});
   ['pointerup','pointerleave','pointercancel'].forEach(ev=>el.addEventListener(ev,()=>{if(t)reset()}));
   el.addEventListener('contextmenu',e=>e.preventDefault());
-  el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();fn()}});
+  el.addEventListener('click',e=>{if(fired){fired=false;return}
+    if(virtualClick(e)||settings.voiceMode==='sr'){(alt||fn)();return}
+    if(!quiet){toast('Maintiens le bouton appuyé');Voice.say('Maintenez le bouton appuyé.')}});
+  if(el.tagName!=='BUTTON')el.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&!e.repeat){e.preventDefault();(alt||fn)()}});
 }
 const RunOpts={open:false,
-  show(){if(Run.ended||this.open)return;$('#runOptsBody').appendChild($('#settingsBox'));bindSettings();Setup.compassUI();$('#runOptsSheet').hidden=false;this.open=true;setTimeout(()=>$('#runOptsTitle').focus(),50)},
-  hide(){if(!this.open)return;$('#setup main').insertBefore($('#settingsBox'),$('#startRun'));$('#runOptsSheet').hidden=true;this.open=false;Run.render()}
+  show(){if(Run.ended||this.open)return;$('#runOptsBody').appendChild($('#settingsBox'));bindSettings();Setup.compassUI();$('#runOptsSheet').hidden=false;this.open=true;Focus.open($('#runOptsSheet'));setTimeout(()=>$('#runOptsTitle').focus(),50)},
+  hide(){if(!this.open)return;$('#setup main').insertBefore($('#settingsBox'),$('#startRun'));$('#runOptsSheet').hidden=true;this.open=false;Focus.close($('#runOptsSheet'));Run.render()}
 };
 $('#runOpts').onclick=()=>RunOpts.show();
 $$('.runOptsClose').forEach(b=>b.onclick=()=>RunOpts.hide());
-holdButton($('#runValidate'),1200,()=>{if(!Run.ended)Run.validate('manual')});
-holdButton($('#runSkip'),1200,()=>{if(!Run.ended)Run.validate('skip')});
+holdButton($('#runValidate'),1200,()=>Run.manual(),()=>Run.askManual());
+holdButton($('#runSkip'),1200,()=>{if(!Run.ended)Run.validate('skip')},()=>Run.askSkip());
 holdButton($('#runQuit'),1200,()=>Run.askQuit());
 $('#runPause').onclick=()=>Run.togglePause();
 const Lock={on:false,
-  enable(){this.on=true;$('#lock').hidden=false;vib(100);Voice.say("Mode poche : écran verrouillé, le guidage continue. La direction est calculée d'après votre sens de marche. Pour déverrouiller, maintenir le doigt sur l'écran 3 secondes.")},
-  disable(silent){if(!this.on)return;this.on=false;$('#lock').hidden=true;if(!silent){vib([60,60,60]);Voice.say('Écran déverrouillé.')}}
+  others(v){[...$('#run').children].forEach(x=>{if(x.id!=='lock')x.inert=v})},
+  enable(){this.on=true;$('#lock').hidden=false;this.others(true);setTimeout(()=>$('#lock').focus(),50);vib(100);Voice.say("Mode poche : écran verrouillé, le guidage continue. La direction est calculée d'après votre sens de marche. Pour déverrouiller, maintenir le doigt sur l'écran 3 secondes.")},
+  disable(silent){if(!this.on)return;this.on=false;$('#lock').hidden=true;this.others(false);if(!silent){vib([60,60,60]);Voice.say('Écran déverrouillé.')}}
 };
-holdButton($('#lock'),3000,()=>Lock.disable());
+holdButton($('#lock'),3000,()=>Lock.disable(),async()=>{if(await modal({title:'Déverrouiller l\'écran ?',buttons:[{label:'🔓 Déverrouiller',value:true,primary:true},{label:'Rester verrouillé',value:false}]}))Lock.disable()},true);
 $('#runLock').onclick=()=>Lock.enable();
 $('#runTap').onclick=()=>Run.repeat();
 $('#runRecenter').onclick=()=>Run.onRecenter();
@@ -1120,5 +1176,7 @@ if(NATIVE&&P.app){try{P.app.addListener('appUrlOpen',e=>{const u=e&&e.url,g=orga
   const dr=store.get(K.draft,null);if(dr&&dr.points&&dr.points.length){
   const v=await modal({title:'Parcours en cours de création',body:`<p>Un brouillon avec ${dr.points.length} point(s) a été retrouvé.</p>`,buttons:[{label:'Reprendre la création',value:true,primary:true},{label:'Plus tard',value:false}]});
   if(v){Create.draft=dr;Create.open()}}})();
-window.OGuide={PMsg,OrgJoin,LayerPick,SpeedMeter,QUICK_P,QUICK_O,settings:()=>settings,PrintMap,Org,OrgSetup,TrainSetup,Follow,Join,Replay,RaceLink,store,K,trackDist,appIntent,RunOpts,GPS,Run,Create,Lib,parseGPX,courseToGPX,Paths,Router,Compass,tiltHeading,currentHeading,Walk,get courses(){return courses},settings:()=>settings};
+setTimeout(()=>{Retour.resume();Outbox.flush()},1500);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){Mqtt.all.forEach(m=>m.check());if(Retour.on)Retour.publish(true);if(current==='org')Org.render()}});
+window.OGuide={Retour,Outbox,MsgVoice,Bg,Voice,Mqtt,Lock,PMsg,OrgJoin,LayerPick,SpeedMeter,QUICK_P,QUICK_O,settings:()=>settings,PrintMap,Org,OrgSetup,TrainSetup,Follow,Join,Replay,RaceLink,store,K,trackDist,appIntent,RunOpts,GPS,Run,Create,Lib,parseGPX,courseToGPX,Paths,Router,Compass,tiltHeading,currentHeading,Walk,get courses(){return courses},settings:()=>settings};
 })();

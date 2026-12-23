@@ -195,12 +195,12 @@
   <div class="simpad" id="runSimPad"></div>
   <div class="run-bar">
     <button id="runPause">⏸ Pause</button>
-    <button class="hold" id="runValidate">✔ Valider<small>appui long</small></button>
-    <button class="hold" id="runSkip">⏭ Passer<small>appui long</small></button>
+    <button class="hold" id="runValidate" aria-label="Valider la balise">✔ Valider<small>appui long</small></button>
+    <button class="hold" id="runSkip" aria-label="Passer la balise">⏭ Passer<small>appui long</small></button>
     <button id="runLock">🔒 Poche<small>verrouiller</small></button>
-    <button class="hold danger" id="runQuit">✖ Arrêter<small>appui long</small></button>
+    <button class="hold danger" id="runQuit" aria-label="Arrêter l'épreuve">✖ Arrêter<small>appui long</small></button>
   </div>
-  <div id="lock" hidden role="button" aria-label="Écran verrouillé. Maintenir trois secondes pour déverrouiller.">
+  <div id="lock" hidden role="button" tabindex="0" aria-label="Écran verrouillé, le guidage continue. Déverrouiller : maintenir trois secondes, ou activer avec le lecteur d'écran.">
     <p>🔒 Mode poche – le guidage continue</p>
     <div class="bar"></div>
     <p>Maintenir le doigt 3 secondes pour déverrouiller</p>
@@ -277,6 +277,7 @@
     <button type="button" id="orgMore" aria-label="Plus d'options">⋯</button>
   </div>
   <div id="orgSos" class="sosbar" role="alert" hidden></div>
+  <div id="orgBg" class="bgbar" hidden></div>
   <div class="orgmapwrap"><div id="orgMap" class="map"></div><div class="mapbtns"><button type="button" id="orgLayer" aria-label="Fond de carte">🗂</button><button type="button" id="orgFit" aria-label="Voir tout le monde">🗺</button></div></div>
   <div id="orgReplay" class="replay" hidden>
     <div class="rp-ctl"><button type="button" class="primary" id="rpPlay" aria-label="Lecture / pause">▶</button><input type="range" id="rpSlider" min="0" max="1000" value="0" aria-label="Moment de la course"><select id="rpSpeed" aria-label="Vitesse"><option value="10">×10</option><option value="30" selected>×30</option><option value="60">×60</option><option value="120">×120</option></select></div>
@@ -300,7 +301,7 @@
     <p class="hint" id="fwHint">Rien à faire : range le téléphone dans la poche ou le sac.<span class="web-only"> Sur navigateur, garde l'écran allumé (le verrouiller coupe le suivi).</span></p>
     <div id="fwSos" class="sosbar" role="status" hidden></div>
     <button type="button" class="pmsgBtn" hidden>💬 Messages aux organisateurs<span class="pmsgBadge badge" hidden></span></button>
-    <button type="button" class="hold danger big" id="fwStop">⏹ Arrêter le suivi<small>appui long</small></button>
+    <button type="button" class="hold danger big" id="fwStop" aria-label="Arrêter le suivi">⏹ Arrêter le suivi<small>appui long</small></button>
     <button type="button" class="big" id="fwHome" data-go="home" hidden>Retour à l'accueil</button>
   </main>
 </section>
@@ -332,7 +333,7 @@
       <li><b>Non-voyant</b> : distance et direction annoncées toutes les 30 s (réglable). Toucher l'écran répète l'annonce. En zone d'approche, bips de plus en plus rapides et aigus ; un bip plus grave signale que la balise est derrière.</li>
       <li><b>Malvoyant</b> : chemins et routes en rouge (ou en blanc sur fond noir), balise suivante en grand cercle jaune, flèche géante et grands chiffres, plus le guidage audio. Option : itinéraire conseillé en bleu qui suit les chemins. Option « vraie course d'orientation » : la position du téléphone n'apparaît pas, la carte montre seulement le trajet de la balise précédente à la suivante.</li>
       <li><b>⚙ Options</b> pendant l'épreuve : tous les réglages (profil, voix, bips, direction, carte…) se changent sans arrêter le chrono.</li>
-      <li>À l'arrivée sur la balise, validation automatique avec un carillon, puis annonce de la suivante. Si le GPS dérive, l'accompagnateur peut <b>Valider</b> (appui long).</li>
+      <li>À l'arrivée sur la balise, validation automatique avec un carillon, puis annonce de la suivante. Si le GPS dérive, l'accompagnateur peut <b>Valider</b> (appui long) à moins de 60 m de la balise ; au-delà, <b>Passer</b> la compte comme non trouvée.</li>
       <li>Le chrono démarre à la validation du départ. Les temps intermédiaires et la trace sont exportables à la fin.</li>
     </ul>
     <h2>4. Courses organisées</h2>
@@ -346,6 +347,20 @@
     <ul>
       <li><b>Encadrant</b> : « Suivi en pratique libre » crée une séance sans parcours. Les pratiquants la rejoignent avec le code et rangent leur téléphone ; tu les suis sur la carte en direct (distance, vitesse, alertes), puis en replay. 📊 Bilan : tableau CSV et traces GPX.</li>
       <li><b>Pratiquant</b> : rien à faire. Une voix confirme « Suivi lancé ». Pour arrêter : appui long sur « Arrêter le suivi ».</li>
+    </ul>
+    <h2>6. Messages, 🆘 et réseau</h2>
+    <ul>
+      <li>Un message de l'organisateur est lu en entier : le guidage attend la fin. Toucher l'écran dans les 2 minutes le répète après la direction, et <b>🔊 Réécouter le dernier message</b> est dans le bouton 💬.</li>
+      <li>✓ veut dire que le relais a reçu le message ou l'alerte, ⏳ qu'il attend le réseau. Une alerte ⏳ n'est pas partie, la voix le dit : en cas d'urgence, appelle le 112.</li>
+      <li>Sans réseau, l'épreuve continue. Les temps, une arrivée ou un abandon partent dès le retour de la connexion (rouvre l'appli si tu l'avais fermée).</li>
+      <li><b>📍 Après un arrêt en cours de route</b>, l'organisateur continue de voir la position et reste joignable, jusqu'à ce que tu touches <b>« Je suis rentré(e) »</b> en bas de l'écran.</li>
+      <li class="native-only"><b>Organisateur</b> : tant que le tableau de bord est ouvert, l'appli reste active écran éteint (notification permanente) et sonne pour chaque message et chaque alerte 🆘. Accepte la demande « rester active » d'Android, et ne balaie pas l'appli de la liste des applis récentes.</li>
+      <li class="web-only"><b>Organisateur</b> sur navigateur : garde la page du tableau de bord affichée, l'écran reste allumé. Page masquée ou téléphone verrouillé, les alertes n'arrivent pas.</li>
+    </ul>
+    <h2>Lecteur d'écran (TalkBack, VoiceOver)</h2>
+    <ul>
+      <li>Les boutons « appui long » s'activent comme les autres, avec un double appui, puis une confirmation est demandée. Le mode poche se déverrouille de la même façon.</li>
+      <li>Réglage <b>Voix</b> : choisis « lecteur d'écran » pour que les annonces passent par lui.</li>
     </ul>
     <h2>Conseils terrain</h2>
     <ul>
@@ -366,6 +381,11 @@
 <div id="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
   <header class="bar"><h1 id="sheetTitle" tabindex="-1"></h1><button type="button" class="primary sheetClose">✔ Fermer</button></header>
   <main id="sheetBody"></main>
+</div>
+<div id="retBar" role="region" aria-label="Suivi de ton retour" hidden>
+  <p>📍 <b>L'organisateur suit ton retour</b> <small id="retNet"></small></p>
+  <div id="retSos" class="sosbar" role="status" hidden></div>
+  <div class="retbtns"><button type="button" class="pmsgBtn">💬 Messages / 🆘<span class="pmsgBadge badge" hidden></span></button><button type="button" class="primary" id="retOk">✔ Je suis rentré(e)</button></div>
 </div>
 <div id="toast" role="status"></div>
 <div id="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
