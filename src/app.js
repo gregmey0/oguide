@@ -1016,7 +1016,7 @@ const Run={map:null,lay:null,
     this.renderNet();
     $('#runTarget').textContent=lbl;
     $('#runDist').textContent=this.d!=null?fmtDist(this.d):'—';
-    $('#runProg').textContent=`${this.splits.length}/${this.pts.length} points`;
+    $('#runProg').textContent=`${this.splits.length}/${this.pts.length}`+(this.link?'':' points');
     gpsBadge($('#runGps'),GPS.last);
     $('#run').classList.toggle('zone',this.inZone);
     this.renderDir();
