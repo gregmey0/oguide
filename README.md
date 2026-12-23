@@ -11,6 +11,10 @@ Application de course d'orientation pour personnes **non-voyantes et malvoyantes
 - **Courses organisées** : l'organisateur crée une course (code + QR code), donne le départ groupé ou laisse partir chacun, suit tous les coureurs sur la carte en direct (balises, temps, batterie, alertes), puis classement, CSV, traces GPX et replay. Chaque coureur garde son guidage O'Guide.
 - **Suivi en pratique libre** : l'encadrant crée une séance sans parcours ; les pratiquants rejoignent et rangent leur téléphone, il les suit en direct puis en replay (distance, vitesse, bilan CSV, traces GPX).
 - **Messages et SOS discrets** : bouton 💬 pendant l'épreuve ou le suivi, messages rapides aux organisateurs et alerte 🆘 avec position ; les messages reçus sont lus à voix haute. Côté organisation : réponse à tous ou à une personne, prise en charge des alertes, plusieurs organisateurs (lien organisateur), vitesses, distances et temps par tronçon, alerte quand un coureur arrête de lui-même, fond de carte au choix.
+- **Fiable sans réseau** : messages, alertes 🆘, arrivées et abandons sont confirmés par le relais (✓) ou annoncés en attente (⏳) puis renvoyés, même après la fermeture de l'appli. Un message reçu est lu en entier avant la reprise du guidage, et peut être réécouté.
+- **Suivi du retour** : après un arrêt en cours de route, la position, les messages et le SOS restent actifs jusqu'à « Je suis rentré(e) ».
+- **Organisateur écran éteint** (appli Android) : un service au premier plan garde le tableau de bord actif ; chaque message et chaque alerte sonne.
+- **Lecteur d'écran** : les boutons « appui long » et le mode poche s'activent aussi d'un double appui TalkBack / VoiceOver, avec confirmation.
 - **Compatible Shadow CO** : même relais chiffré, des coureurs voyants (Shadow CO) et non-voyants ou malvoyants (O'Guide) peuvent faire la même course en ordre imposé.
 
 ## Installer
@@ -21,7 +25,8 @@ Application de course d'orientation pour personnes **non-voyantes et malvoyantes
 ## Développement
 
 - Sources : `src/` (`app.js`, `live.js` pour les courses organisées et le suivi, `style.css`, `body.html`). `python3 build.py` produit `docs/` (version web, GitHub Pages) et `www/` (contenu de l'appli).
-- Android : projet Capacitor dans `android/`. Chaque push sur `main` compile l'APK (GitHub Actions) et le publie dans **Releases**.
+- Android : projet Capacitor dans `android/`. Chaque push sur `main` compile l'APK (GitHub Actions) et le publie dans **Releases** ; un push sur une branche `essai/…` compile sans publier.
+- Code commun avec Shadow CO (relais, messagerie, organisateur) : `python3 tools/port.py` régénère `src/live.js` depuis le dépôt shadowco voisin. Tests des deux applis : `tests/` du dépôt shadowco.
 - La clé `android/app/oguide-sideload.jks` est volontairement publique : elle sert seulement à ce que chaque nouvelle version s'installe par-dessus la précédente sans perdre les parcours. Pour une diffusion sur le Play Store, en créer une nouvelle et la garder secrète.
 
 Fonds de carte : © OpenStreetMap, © IGN Géoplateforme, OpenTopoMap. Police : Atkinson Hyperlegible.
